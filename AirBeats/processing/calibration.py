@@ -36,6 +36,7 @@
 #   5. Profiles can be saved/loaded as JSON so calibration survives restarts.
 # =============================================================================
 
+import copy
 import json
 import os
 import math
@@ -192,6 +193,14 @@ _DEFAULT_FLEX_PROFILES = [
         bent_adc    =(297 + 407) / 2,   # 352.0
         is_calibrated=True,
     ),
+    # Flex5 has no bench data yet. These placeholder endpoints copy Flex4;
+    # run the interactive calibration ('c') to measure the real values.
+    FlexCalibrationProfile(
+        name="Flex5",
+        straight_adc=315.0,
+        bent_adc    =352.0,
+        is_calibrated=False,
+    ),
 ]
 
 
@@ -220,7 +229,6 @@ class Calibration:
 
     def __init__(self):
         # Flex: deep-copy defaults so mutations don't affect the class-level defaults
-        import copy
         self.flex     = copy.deepcopy(_DEFAULT_FLEX_PROFILES)
         self.pressure = PressureCalibrationProfile()
         self.imu      = IMUCalibrationProfile()
@@ -234,7 +242,7 @@ class Calibration:
         Apply all calibration profiles to a raw packet.
 
         Returns a new dict with the same keys as the raw packet PLUS:
-          "flex_pct"      : [float, float, float, float]  — bend 0.0–1.0
+          "flex_pct"      : [float x5]                    — bend 0.0–1.0
           "pressure_pct"  : float                         — pressure 0.0–1.0
           "accel_cal"     : [float, float, float]         — bias-corrected g
           "gyro_cal"      : [float, float, float]         — bias-corrected deg/s
@@ -244,7 +252,7 @@ class Calibration:
         # Flex bend percentages
         flex_pct = [
             self.flex[i].to_percent(raw_packet["flex"][i])
-            for i in range(4)
+            for i in range(len(self.flex))
         ]
 
         # Pressure percentage
@@ -413,9 +421,10 @@ class Calibration:
             with open(filepath, "r", encoding="utf-8") as fh:
                 data = json.load(fh)
 
-            self.flex = [
-                FlexCalibrationProfile(**f) for f in data["flex"]
-            ]
+            loaded = [FlexCalibrationProfile(**f) for f in data["flex"]]
+            # Files saved before a sensor was added hold fewer profiles:
+            # keep the built-in defaults for the missing ones.
+            self.flex = loaded + copy.deepcopy(_DEFAULT_FLEX_PROFILES[len(loaded):])
             self.pressure = PressureCalibrationProfile(**data["pressure"])
             self.imu      = IMUCalibrationProfile(**data["imu"])
 

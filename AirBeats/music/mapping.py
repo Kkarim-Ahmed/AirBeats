@@ -18,6 +18,7 @@
 # Flex 2          →  Note trigger + degree    →  Scale degree 1
 # Flex 3          →  Note trigger + degree    →  Scale degree 2
 # Flex 4          →  Note trigger + degree    →  Scale degree 3
+# Flex 5          →  Note trigger + degree    →  Scale degree 4
 # Pressure        →  Velocity (loudness)      →  0–127 (MIDI velocity)
 # Roll            →  Octave shift             →  -2 to +2 octaves from base
 # Pitch           →  Pitch bend               →  -8192 to +8191 (MIDI bend)
@@ -110,10 +111,10 @@ class MusicalMapping:
         self._finger_degrees = list(config.FINGER_SCALE_DEGREES)
 
         # Hysteresis state: track which fingers are currently "on"
-        self._finger_active = [False, False, False, False]
+        self._finger_active = [False] * config.NUM_FLEX
 
         # Velocity captured at note-on time (held until note-off)
-        self._finger_velocity = [0, 0, 0, 0]
+        self._finger_velocity = [0] * config.NUM_FLEX
 
         # Previous octave for change detection
         self._prev_octave_shift = 0
@@ -167,8 +168,8 @@ class MusicalMapping:
 
     def reset(self):
         """Clear all note states (e.g. when switching scales)."""
-        self._finger_active   = [False, False, False, False]
-        self._finger_velocity  = [0, 0, 0, 0]
+        self._finger_active   = [False] * config.NUM_FLEX
+        self._finger_velocity  = [0] * config.NUM_FLEX
         self._prev_octave_shift = 0
         self._pitch_bend       = 0
         self._mode              = "PLAY"
@@ -193,7 +194,7 @@ class MusicalMapping:
             "root_midi":      int (root note MIDI number),
         }
         """
-        flex_pct     = packet.get("flex_pct") or [0, 0, 0, 0]
+        flex_pct     = packet.get("flex_pct") or [0] * config.NUM_FLEX
         pressure_pct  = packet.get("pressure_pct", 0.0)
         roll          = packet.get("roll", 0.0)
         pitch         = packet.get("pitch", 0.0)
@@ -210,13 +211,13 @@ class MusicalMapping:
 
         # If mode switched to MUTE, release all active notes
         if self._mode == "MUTE" and prev_mode != "MUTE":
-            for i in range(4):
+            for i in range(config.NUM_FLEX):
                 if self._finger_active[i]:
                     note = self._midi_note_for_finger(i, roll)
                     released_notes.append({"finger": i, "midi_note": note})
                     self._finger_active[i] = False
         elif self._mode == "RELEASE_ALL":
-            for i in range(4):
+            for i in range(config.NUM_FLEX):
                 if self._finger_active[i]:
                     note = self._midi_note_for_finger(i, roll)
                     released_notes.append({"finger": i, "midi_note": note})
@@ -225,7 +226,7 @@ class MusicalMapping:
 
         # --- 2. Note triggering with hysteresis ---
         if self._mode != "MUTE":
-            for i in range(4):
+            for i in range(config.NUM_FLEX):
                 bend = flex_pct[i] if i < len(flex_pct) else 0.0
 
                 if not self._finger_active[i] and bend >= config.GESTURE_CLOSE_THRESHOLD:
@@ -254,12 +255,12 @@ class MusicalMapping:
         if octave_shift != self._prev_octave_shift:
             # Octave changed — need to retrigger active notes at new octave
             # Release current notes first
-            for i in range(4):
+            for i in range(config.NUM_FLEX):
                 if self._finger_active[i]:
                     old_note = self._midi_note_for_finger(i, self._prev_roll_for_octave)
                     released_notes.append({"finger": i, "midi_note": old_note})
             # Retrigger at new octave
-            for i in range(4):
+            for i in range(config.NUM_FLEX):
                 if self._finger_active[i]:
                     new_note = self._midi_note_for_finger(i, roll)
                     active_notes.append({
@@ -402,7 +403,7 @@ class MusicalMapping:
         print(f"[Mapping] Root: MIDI {self._root_note} ({self._note_name(self._root_note)})")
         print(f"[Mapping] Base octave: {self._base_octave}")
         print(f"[Mapping] Finger degrees: {self._finger_degrees}")
-        notes = [self._midi_note_for_finger(i, 0) for i in range(4)]
+        notes = [self._midi_note_for_finger(i, 0) for i in range(config.NUM_FLEX)]
         names = [self._note_name(n) for n in notes]
         print(f"[Mapping] Base octave notes: {notes} = {names}")
 

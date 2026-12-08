@@ -10,14 +10,14 @@
 #   - Return None for malformed or incomplete packets instead of crashing
 #   - Report connection errors without killing the application
 #
-# Expected packet format (12 comma-separated fields + newline):
-#   timestamp_ms,pressure,flex1,flex2,flex3,flex4,ax,ay,az,gx,gy,gz
+# Expected packet format (13 comma-separated fields + newline):
+#   timestamp_ms,pressure,flex1,flex2,flex3,flex4,flex5,ax,ay,az,gx,gy,gz
 #
 # Returned dictionary:
 #   {
 #       "timestamp_ms"  : int,
 #       "pressure"      : int,
-#       "flex"          : [int, int, int, int],
+#       "flex"          : [int, int, int, int, int],
 #       "accelerometer" : [float, float, float],
 #       "gyroscope"     : [float, float, float],
 #   }
@@ -33,7 +33,7 @@ import serial.tools.list_ports
 import config
 
 # Total number of fields we expect in every valid packet
-_EXPECTED_FIELDS = 12
+_EXPECTED_FIELDS = 13
 
 
 class SerialReader:
@@ -161,9 +161,9 @@ class SerialReader:
 
         Returns the dict on success, None if the line is malformed.
 
-        Diagnostic note on 18-field packets:
-          An 18-field line contains exactly 12 + 6 fields, which is the
-          signature of two packets being joined at a \r\n boundary in the
+        Diagnostic note on over-long packets:
+          A line with more than 13 fields is usually the signature of
+          two packets being joined at a \r\n boundary in the
           serial receive buffer. This happens when the acquisition loop is
           blocked (e.g. by a GUI redraw) long enough for multiple packets to
           accumulate, and the OS serial driver merges them before readline()
@@ -193,16 +193,9 @@ class SerialReader:
             packet = {
                 "timestamp_ms" : int(parts[0]),
                 "pressure"     : int(parts[1]),
-                "flex"         : [int(parts[2]),
-                                   int(parts[3]),
-                                   int(parts[4]),
-                                   int(parts[5])],
-                "accelerometer": [float(parts[6]),
-                                   float(parts[7]),
-                                   float(parts[8])],
-                "gyroscope"    : [float(parts[9]),
-                                   float(parts[10]),
-                                   float(parts[11])],
+                "flex"         : [int(v)   for v in parts[2:7]],
+                "accelerometer": [float(v) for v in parts[7:10]],
+                "gyroscope"    : [float(v) for v in parts[10:13]],
             }
         except ValueError as e:
             self.packets_malformed += 1

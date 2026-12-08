@@ -33,8 +33,9 @@ ADC_MIN             = 0
 ADC_MAX             = 1023
 
 # Human-readable channel names, in the same order they appear in the packet
-ANALOG_CHANNEL_NAMES = ["Pressure", "Flex1", "Flex2", "Flex3", "Flex4"]
+ANALOG_CHANNEL_NAMES = ["Pressure", "Flex1", "Flex2", "Flex3", "Flex4", "Flex5"]
 NUM_ANALOG_CHANNELS  = len(ANALOG_CHANNEL_NAMES)
+NUM_FLEX             = NUM_ANALOG_CHANNELS - 1   # Flex1..Flex5 on A1..A5
 
 # -----------------------------------------------------------------------------
 # IMU channels
@@ -155,14 +156,15 @@ ROOT_NOTE_MIDI = 60
 BASE_OCTAVE = 0
 
 # Finger-to-scale-degree mapping.
-# Maps flex sensor index (0-3) to a scale degree (position in the scale).
+# Maps flex sensor index (0-4) to a scale degree (position in the scale).
 # Degree 0 = root, degree 1 = second note, etc.
 # With pentatonic_minor [0,3,5,7,10]:
 #   finger 0 → degree 0 → root (C)
 #   finger 1 → degree 1 → minor third (Eb)
 #   finger 2 → degree 2 → perfect fourth (F)
 #   finger 3 → degree 3 → perfect fifth (G)
-FINGER_SCALE_DEGREES = [0, 1, 2, 3]
+#   finger 4 → degree 4 → minor seventh (Bb)
+FINGER_SCALE_DEGREES = [0, 1, 2, 3, 4]
 
 # Octave tilt threshold (degrees of roll for one octave shift).
 # Roll beyond this → +1 or -1 octave. Beyond 2x this → +2 or -2.

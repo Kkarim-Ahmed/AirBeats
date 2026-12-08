@@ -21,7 +21,7 @@
 # Layout (3 rows, 2 columns):
 #   Row 0, col 0 : Pressure
 #   Row 0, col 1 : IMU Accelerometer (X, Y, Z)
-#   Row 1, col 0 : Flex Sensors 1-4
+#   Row 1, col 0 : Flex Sensors 1-5
 #   Row 1, col 1 : IMU Gyroscope (X, Y, Z)
 #   Row 2        : Status bar (numerical readout + recording indicator)
 # =============================================================================
@@ -39,7 +39,7 @@ import numpy as np
 import config
 
 # Colour palette
-_FLEX_COLORS    = ["#E74C3C", "#E67E22", "#F1C40F", "#2ECC71"]
+_FLEX_COLORS    = ["#E74C3C", "#E67E22", "#F1C40F", "#2ECC71", "#E91E63"]
 _ACCEL_COLORS   = ["#3498DB", "#9B59B6", "#1ABC9C"]
 _GYRO_COLORS    = ["#E74C3C", "#E67E22", "#2ECC71"]
 _PRESSURE_COLOR = "#ECF0F1"
@@ -69,7 +69,7 @@ class Dashboard:
         # All writes happen in _update() on the GUI thread → no lock needed.
         self._t        = collections.deque(maxlen=maxlen)
         self._pressure = collections.deque(maxlen=maxlen)
-        self._flex     = [collections.deque(maxlen=maxlen) for _ in range(4)]
+        self._flex     = [collections.deque(maxlen=maxlen) for _ in range(config.NUM_FLEX)]
         self._accel    = [collections.deque(maxlen=maxlen) for _ in range(3)]
         self._gyro     = [collections.deque(maxlen=maxlen) for _ in range(3)]
 
@@ -160,7 +160,7 @@ class Dashboard:
         # Flex sensors
         self._ax_flex = self._fig.add_subplot(gs[1, 0])
         self._lines_flex = []
-        for i in range(4):
+        for i in range(config.NUM_FLEX):
             line, = self._ax_flex.plot(
                 [], [], color=_FLEX_COLORS[i], linewidth=1.2, label=f"Flex {i+1}"
             )
@@ -227,7 +227,7 @@ class Dashboard:
         """Write one packet into all deques. Must be called on the GUI thread."""
         self._t.append(packet["timestamp_ms"])
         self._pressure.append(packet["pressure"])
-        for i in range(4):
+        for i in range(config.NUM_FLEX):
             self._flex[i].append(packet["flex"][i])
         for i in range(3):
             self._accel[i].append(packet["accelerometer"][i])
@@ -270,7 +270,7 @@ class Dashboard:
         self._ax_pressure.set_xlim(x_min, x_max)
 
         # Flex
-        for i in range(4):
+        for i in range(config.NUM_FLEX):
             self._lines_flex[i].set_data(t_arr, self._flex[i])
         self._ax_flex.set_xlim(x_min, x_max)
 
@@ -320,7 +320,7 @@ class Dashboard:
             status = (
                 f"t={p['timestamp_ms']}ms  |  "
                 f"P={p['pressure']:4d}  |  "
-                f"Flex=[{fp[0]},{fp[1]},{fp[2]},{fp[3]}]  |  "
+                f"Flex=[{','.join(fp)}]  |  "
                 f"R={roll:+5.1f}d  P={pitch:+5.1f}d  |  "
                 f"M={motion:.2f}  |  "
                 f"[{gesture}]  |  "

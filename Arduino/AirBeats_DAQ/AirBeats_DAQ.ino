@@ -4,11 +4,11 @@
 //
 // Acquires:
 //   - Pressure sensor     (A0)
-//   - Flex sensors 1-4    (A1-A4)
+//   - Flex sensors 1-5    (A1-A5)
 //   - IMU 6-axis          (I2C, address 0x68, AlashMPU library)
 //
 // Serial packet format (one line per sample):
-//   timestamp_ms,pressure,flex1,flex2,flex3,flex4,ax,ay,az,gx,gy,gz
+//   timestamp_ms,pressure,flex1,flex2,flex3,flex4,flex5,ax,ay,az,gx,gy,gz
 //
 // Baud rate  : 115200
 // Sample rate: 50 Hz (20 ms interval)
@@ -25,6 +25,7 @@ static const int PIN_FLEX1    = A1;
 static const int PIN_FLEX2    = A2;
 static const int PIN_FLEX3    = A3;
 static const int PIN_FLEX4    = A4;
+static const int PIN_FLEX5    = A5;
 
 // -----------------------------------------------------------------------------
 // Timing configuration
@@ -92,7 +93,7 @@ void loop() {
 // Reads all sensors and transmits one CSV line to the serial port.
 //
 // Packet format:
-//   timestamp_ms,pressure,flex1,flex2,flex3,flex4,ax,ay,az,gx,gy,gz
+//   timestamp_ms,pressure,flex1,flex2,flex3,flex4,flex5,ax,ay,az,gx,gy,gz
 //
 // Analog values are raw 10-bit ADC integers (0-1023).
 // Accelerometer values are in g (gravitational units).
@@ -107,6 +108,7 @@ void sendPacket(unsigned long timestamp_ms) {
   int flex2    = analogRead(PIN_FLEX2);
   int flex3    = analogRead(PIN_FLEX3);
   int flex4    = analogRead(PIN_FLEX4);
+  int flex5    = analogRead(PIN_FLEX5);
 
   // IMU reads via AlashMPU
   // accelX/Y/Z : gravitational units (g)
@@ -125,6 +127,7 @@ void sendPacket(unsigned long timestamp_ms) {
   Serial.print(flex2);          Serial.print(',');
   Serial.print(flex3);          Serial.print(',');
   Serial.print(flex4);          Serial.print(',');
+  Serial.print(flex5);          Serial.print(',');
   Serial.print(ax, 4);          Serial.print(',');
   Serial.print(ay, 4);          Serial.print(',');
   Serial.print(az, 4);          Serial.print(',');
