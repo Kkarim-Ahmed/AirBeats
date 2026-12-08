@@ -73,7 +73,7 @@ def feed(flex_raw, pressure=0, label=""):
 
 # Warm up: 60 packets at rest (reference frame + filter settling)
 for _ in range(60):
-    feed([310, 300, 320, 305, 315])
+    feed([310, 300, 320, 305])
 
 print("=" * 72)
 print("NOTE LIFECYCLE TEST — real Synthesizer audio path")
@@ -88,9 +88,9 @@ print(f"\n  Baseline (no notes) DAC peak: {baseline:.6f}")
 # Ramp the ADC from 310 to 380 (crosses the 70% threshold at ~357)
 captured.clear()
 for i in range(1, 9):
-    feed([310 + i * 9, 300, 320, 305, 315])
-    feed([310 + i * 9, 300, 320, 305, 315])  # 2 feeds per step for hysteresis safety
-feed([380, 300, 320, 305, 315], label="BENT   ")
+    feed([310 + i * 9, 300, 320, 305])
+    feed([310 + i * 9, 300, 320, 305])  # 2 feeds per step for hysteresis safety
+feed([380, 300, 320, 305], label="BENT   ")
 assert mapping._finger_active[0], "Finger 0 should be held (note on)"
 
 # Let the note sound: run 0.3 s of audio blocks
@@ -114,7 +114,7 @@ assert active_note == 60, f"Expected C4 (60) at resting roll, got {active_note}"
 # floor (baseline) and does not decay to nothing.
 captured.clear()
 for _ in range(25):       # 0.5 s of packets, finger stays bent
-    feed([380, 300, 320, 305, 315])
+    feed([380, 300, 320, 305])
 run_dac_blocks(int(44100 / synth._blocksize * 0.5))
 hold_peak = max(captured)
 print(f"  Sustained hold: DAC peak = {hold_peak:.5f} (piano sustain envelope)")
@@ -123,9 +123,9 @@ assert hold_peak > 0.003, f"Note decayed to silence: peak {hold_peak}"
 # ── Phase 4: straighten finger 0 ─────────────────────────────────────────────
 captured.clear()
 for i in range(1, 9):
-    feed([380 - i * 9, 300, 320, 305, 315])
-    feed([380 - i * 9, 300, 320, 305, 315])
-feed([310, 300, 320, 305, 315], label="RELEASE")
+    feed([380 - i * 9, 300, 320, 305])
+    feed([380 - i * 9, 300, 320, 305])
+feed([310, 300, 320, 305], label="RELEASE")
 assert not mapping._finger_active[0], "Finger 0 should be released (note off)"
 
 # Run 1.5 s of audio — enough for the 400 ms exponential release tail

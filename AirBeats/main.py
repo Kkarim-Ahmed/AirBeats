@@ -66,12 +66,12 @@ _FILTER_CYCLE = [
 # A state machine driven by Tk after() callbacks (via dashboard.schedule_callback).
 # Never blocks the acquisition thread or the audio thread.
 #
-# Flow per sensor (0..4):
+# Flow per sensor (0..3):
 #   PROMPT_STRAIGHT  → user straightens finger, presses Enter
 #   COLLECT_STRAIGHT → 40 samples at 50 ms = 2 seconds, averaged
 #   PROMPT_BENT      → user bends finger fully, presses Enter
 #   COLLECT_BENT     → 40 samples at 50 ms = 2 seconds, averaged
-# After all 5 sensors:
+# After all 4 sensors:
 #   CONFIRM          → summary table shown, Enter saves, x cancels
 #
 # Safety: new values are held in a temp list. The live Calibration object is
@@ -98,8 +98,7 @@ class CalibrationSession:
         self.state       = self.IDLE
         self.sensor      = 0
         # temp storage: list of (straight_avg, bent_avg) or None if rejected
-        self._n          = len(cal.flex)
-        self._measured   = [None] * self._n
+        self._measured   = [None, None, None, None]
         self._samples    = []
         self._tick_count = 0
         self._saved_ranges = [(f.straight_adc, f.bent_adc) for f in cal.flex]
@@ -119,7 +118,7 @@ class CalibrationSession:
             return False
         self.state  = self.PROMPT_STRAIGHT
         self.sensor = 0
-        self._measured = [None] * self._n
+        self._measured = [None, None, None, None]
         print()
         print("=" * 60)
         print("  FLEX SENSOR CALIBRATION")
@@ -161,13 +160,13 @@ class CalibrationSession:
     def _show_prompt_straight(self):
         n = self.sensor + 1
         print()
-        print(f"  [{n}/{self._n}] Flex{n}: hold finger {n} COMPLETELY STRAIGHT.")
+        print(f"  [{n}/4] Flex{n}: hold finger {n} COMPLETELY STRAIGHT.")
         print(f"         When ready, press Enter to sample for 2 seconds.")
 
     def _show_prompt_bent(self):
         n = self.sensor + 1
         print()
-        print(f"  [{n}/{self._n}] Flex{n}: BEND finger {n} as much as possible.")
+        print(f"  [{n}/4] Flex{n}: BEND finger {n} as much as possible.")
         print(f"         When ready, press Enter to sample for 2 seconds.")
 
     # ---------------------------------------------------------------------
@@ -218,7 +217,7 @@ class CalibrationSession:
             self._measured[self.sensor] = (self._straight_avg, self._bent_avg)
             self._validate_sensor()
             self.sensor += 1
-            if self.sensor >= self._n:
+            if self.sensor >= 4:
                 self._show_summary()
                 self.state = self.CONFIRM
                 print()
@@ -255,7 +254,7 @@ class CalibrationSession:
         print("  CALIBRATION SUMMARY")
         print(f"  {'Sensor':<8} {'Straight':>9} {'Bent':>9} {'Range':>9} {'Direction':<12}")
         print(f"  {'-'*8} {'-'*9} {'-'*9} {'-'*9} {'-'*12}")
-        for i in range(self._n):
+        for i in range(4):
             if self._measured[i] is not None:
                 s, b = self._measured[i]
                 rng = b - s
@@ -269,7 +268,7 @@ class CalibrationSession:
 
     def _save(self):
         applied = 0
-        for i in range(self._n):
+        for i in range(4):
             if self._measured[i] is not None:
                 s, b = self._measured[i]
                 self._cal.set_flex_straight(i, s)
@@ -430,7 +429,7 @@ def main():
     print("    i  → cycle instrument")
     print("    t  → test tone (play C4 for 1 second directly)")
     print("    d  → diagnostic info (sensor values, note counts)")
-    print("    c  → calibrate flex sensors (interactive, 5 sensors)")
+    print("    c  → calibrate flex sensors (interactive, 4 sensors)")
     print("    z  → re-zero IMU reference (hold hand neutral, then press)")
     print("    q  → quit")
     print("=" * 60)
@@ -577,7 +576,7 @@ def main():
                 # --- Calibration profiles ---
                 print("  CALIBRATION PROFILES (from config / calibration.json):")
                 print(f"  {'Sensor':<8} {'Straight':>9} {'Bent':>9} {'Range':>9} {'Direction':<12}")
-                for i in range(len(cal.flex)):
+                for i in range(4):
                     fp = cal.flex[i]
                     direction = "increases" if fp.range_adc > 0 else "decreases"
                     print(f"  {fp.name:<8} {fp.straight_adc:>9.1f} {fp.bent_adc:>9.1f} "
@@ -585,8 +584,8 @@ def main():
                 print()
 
                 # --- Per-sensor trace ---
-                raw_flex      = p.get("flex", [])
-                flex_pct      = p.get("flex_pct", [])
+                raw_flex      = p.get("flex", [0, 0, 0, 0])
+                flex_pct      = p.get("flex_pct", [0, 0, 0, 0])
                 flex_filtered = p.get("flex_filtered")
                 finger_active = mapping._finger_active
 
@@ -602,7 +601,7 @@ def main():
                       f"{'>=70%':>6} {'<=30%':>6} {'Held':>6} {'Note':>8} {'Velocity':>9}")
                 print(f"  {'─'*4} {'─'*8} {'─'*8} {'─'*8} {'─'*6} {'─'*6} {'─'*6} {'─'*8} {'─'*9}")
 
-                for i in range(len(cal.flex)):
+                for i in range(4):
                     raw_val = raw_flex[i] if i < len(raw_flex) else 0
                     pct_val = flex_pct[i] if i < len(flex_pct) else 0.0
                     filt_val = flex_filtered[i] if flex_filtered and i < len(flex_filtered) else None

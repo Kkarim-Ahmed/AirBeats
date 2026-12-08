@@ -63,8 +63,6 @@ import collections
 import numpy as np
 from scipy import signal
 
-import config
-
 
 # =============================================================================
 # Moving Average Filter
@@ -397,7 +395,7 @@ class SignalProcessor:
 
     def __init__(self, calibration):
         self._cal = calibration
-        self._flex_bank    = None   # FilterBank for the flex channels
+        self._flex_bank    = None   # FilterBank for 4 flex channels
         self._pressure_f   = None   # Single filter for pressure
         self._accel_bank   = None   # FilterBank for 3 accel channels
         self._gyro_bank    = None   # FilterBank for 3 gyro channels
@@ -429,7 +427,7 @@ class SignalProcessor:
             self._filter_params= {}
             return
 
-        self._flex_bank    = FilterBank(config.NUM_FLEX, filter_class, **kwargs)
+        self._flex_bank    = FilterBank(4, filter_class, **kwargs)
         self._pressure_f   = filter_class(**kwargs)
         self._accel_bank   = FilterBank(3, filter_class, **kwargs)
         self._gyro_bank    = FilterBank(3, filter_class, **kwargs)
@@ -448,7 +446,7 @@ class SignalProcessor:
 
         Returns the calibrated dict (from Calibration.apply()) with
         additional keys if a filter is active:
-          "flex_filtered"     : [float x5]  — filtered bend percentages
+          "flex_filtered"     : [float x4]  — filtered bend percentages
           "pressure_filtered" : float        — filtered pressure
           "accel_filtered"    : [float x3]  — filtered accelerometer
           "gyro_filtered"     : [float x3]  — filtered gyroscope

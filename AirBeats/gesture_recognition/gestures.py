@@ -44,9 +44,7 @@
 #   -1  | UNKNOWN         | No gesture matched (idle or transition)
 #
 # Flex indices:
-#   0 = Flex1 (index?), 1 = Flex2, 2 = Flex3, 3 = Flex4, 4 = Flex5
-#   OPEN_HAND and CLOSED_FIST use every flex sensor. The other hand shapes
-#   only check Flex1-4, so Flex5 does not change them.
+#   0 = Flex1 (index?), 1 = Flex2, 2 = Flex3, 3 = Flex4
 #   Adjust the index assignment based on which finger each sensor is on.
 # =============================================================================
 
@@ -153,7 +151,7 @@ class GestureRecognizer:
             # Hand shapes (checked first — higher priority for music mapping)
             Gesture(1, "CLOSED_FIST", [
                 ("all fingers bent", lambda s: all(
-                    v > ct for v in (s.get("flex_pct") or [0.0])
+                    (s.get("flex_pct") or [0,0,0,0])[i] > ct for i in range(4)
                 )),
             ]),
             Gesture(2, "PINCH", [
@@ -182,7 +180,7 @@ class GestureRecognizer:
             ]),
             Gesture(0, "OPEN_HAND", [
                 ("all fingers extended", lambda s: all(
-                    v < ot for v in (s.get("flex_pct") or [0.0])
+                    (s.get("flex_pct") or [0,0,0,0])[i] < ot for i in range(4)
                 )),
             ]),
 

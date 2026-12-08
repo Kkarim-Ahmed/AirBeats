@@ -45,21 +45,19 @@ class FakeAcq:
     """Simulates the acquisition thread's last_processed packets."""
     def __init__(self):
         self.last_processed = None
-        self._values = [320, 310, 315, 300, 315]
+        self._values = [320, 310, 315, 300]
 
     def set_pose(self, sensor, straight=True):
         # Simulate the sensor reading for straight vs bent pose
-        # Direction: Flex1/3/4/5 increase when bent; Flex2 decreases
+        # Direction: Flex1/3/4 increase when bent; Flex2 decreases
         if sensor == 0:
             self._values[0] = 310 if straight else 380
         elif sensor == 1:
             self._values[1] = 300 if straight else 270
         elif sensor == 2:
             self._values[2] = 320 if straight else 335
-        elif sensor == 3:
+        else:
             self._values[3] = 305 if straight else 345
-        elif sensor == 4:
-            self._values[4] = 315 if straight else 355
 
     def tick(self):
         self.last_processed = {
@@ -113,13 +111,13 @@ def run_session(collect_ticks_override=None):
     if collect_ticks_override:
         CalibrationSession.COLLECT_TICKS = collect_ticks_override
 
-    acq.last_processed = {"flex": [320, 310, 315, 300, 315], "pressure": 0, "timestamp_ms": 0}
+    acq.last_processed = {"flex": [320, 310, 315, 300], "pressure": 0, "timestamp_ms": 0}
 
     ok = sess.start()
     assert ok, "start() failed"
     assert sess.is_active, "session should be active after start()"
 
-    for sensor in range(5):
+    for sensor in range(4):
         # --- Straight prompt: press Enter ---
         assert sess.state == CalibrationSession.PROMPT_STRAIGHT
         acq.set_pose(sensor, straight=True)
@@ -141,7 +139,7 @@ def run_session(collect_ticks_override=None):
         while sess.state == CalibrationSession.COLLECT_BENT:
             timer.run_pending(1)
 
-    # After 5 sensors we should be at CONFIRM
+    # After 4 sensors we should be at CONFIRM
     assert sess.state == CalibrationSession.CONFIRM, \
         f"Expected CONFIRM, got {sess.state}"
 
@@ -166,8 +164,6 @@ assert abs(cal.flex[0].straight_adc - 310) < 1.0, f"Flex1 straight wrong: {cal.f
 assert abs(cal.flex[0].bent_adc - 380) < 1.0, f"Flex1 bent wrong: {cal.flex[0].bent_adc}"
 assert abs(cal.flex[1].straight_adc - 300) < 1.0, f"Flex2 straight wrong: {cal.flex[1].straight_adc}"
 assert abs(cal.flex[1].bent_adc - 270) < 1.0, f"Flex2 bent wrong: {cal.flex[1].bent_adc}"
-assert abs(cal.flex[4].straight_adc - 315) < 1.0, f"Flex5 straight wrong: {cal.flex[4].straight_adc}"
-assert abs(cal.flex[4].bent_adc - 355) < 1.0, f"Flex5 bent wrong: {cal.flex[4].bent_adc}"
 print()
 print("PASS: Calibration values match simulated sensor readings")
 
@@ -189,7 +185,7 @@ acq = FakeAcq()
 dash = FakeDashboard()
 timer = FakeTimer(dash, acq)
 sess = CalibrationSession(cal2, acq, dash)
-acq.last_processed = {"flex": [320, 310, 315, 300, 315], "pressure": 0, "timestamp_ms": 0}
+acq.last_processed = {"flex": [320, 310, 315, 300], "pressure": 0, "timestamp_ms": 0}
 sess.start()
 sess.handle_command("x")
 assert sess.state == CalibrationSession.IDLE, "Cancel should return to IDLE"
@@ -212,10 +208,10 @@ class TinyRangeAcq(FakeAcq):
 acq = TinyRangeAcq()
 timer = FakeTimer(dash, acq)
 sess = CalibrationSession(cal3, acq, dash)
-acq.last_processed = {"flex": [320, 310, 315, 300, 315], "pressure": 0, "timestamp_ms": 0}
+acq.last_processed = {"flex": [320, 310, 315, 300], "pressure": 0, "timestamp_ms": 0}
 sess.start()
 
-for sensor in range(5):
+for sensor in range(4):
     assert sess.state == CalibrationSession.PROMPT_STRAIGHT
     acq.set_pose(sensor, straight=True)
     sess.handle_command("")
@@ -234,8 +230,6 @@ assert sess.state == CalibrationSession.IDLE
 # The original profiles should still be there
 assert abs(cal3.flex[0].straight_adc - 307.0) < 0.1, \
     f"Flex1 should keep old profile: {cal3.flex[0].straight_adc}"
-assert abs(cal3.flex[4].straight_adc - 315.0) < 0.1, \
-    f"Flex5 should keep old profile: {cal3.flex[4].straight_adc}"
 print("PASS: Tiny-range sensors rejected, old profiles kept")
 
 # ── Test save/load round trip with new calibration ───────────────────────────

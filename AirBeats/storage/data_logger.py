@@ -10,7 +10,7 @@
 #   - Keep the write operation fast so it does not stall the acquisition loop
 #
 # CSV column order:
-#   timestamp_ms, pressure, flex1, flex2, flex3, flex4, flex5,
+#   timestamp_ms, pressure, flex1, flex2, flex3, flex4,
 #   accel_x, accel_y, accel_z, gyro_x, gyro_y, gyro_z
 # =============================================================================
 
@@ -22,14 +22,14 @@ import config
 
 # CSV column header — raw columns first, then processed columns.
 # Processed columns are present only when calibration + filtering are active.
-_RAW_COLUMNS = config.ALL_CHANNEL_NAMES   # timestamp_ms + 6 analog + 6 IMU
+_RAW_COLUMNS = config.ALL_CHANNEL_NAMES   # timestamp_ms + 5 analog + 6 IMU
 
 _PROCESSED_COLUMNS = [
-    *[f"flex{i+1}_pct" for i in range(config.NUM_FLEX)],
+    "flex1_pct", "flex2_pct", "flex3_pct", "flex4_pct",
     "pressure_pct",
     "accel_x_cal", "accel_y_cal", "accel_z_cal",
     "gyro_x_cal",  "gyro_y_cal",  "gyro_z_cal",
-    *[f"flex{i+1}_filt" for i in range(config.NUM_FLEX)],
+    "flex1_filt",  "flex2_filt",  "flex3_filt",  "flex4_filt",
     "pressure_filt",
     "accel_x_filt","accel_y_filt","accel_z_filt",
     "gyro_x_filt", "gyro_y_filt", "gyro_z_filt",
@@ -149,7 +149,10 @@ class DataLogger:
         row = [
             packet["timestamp_ms"],
             packet["pressure"],
-            *packet["flex"],
+            packet["flex"][0],
+            packet["flex"][1],
+            packet["flex"][2],
+            packet["flex"][3],
             packet["accelerometer"][0],
             packet["accelerometer"][1],
             packet["accelerometer"][2],
@@ -169,9 +172,9 @@ class DataLogger:
         gf   = packet.get("gyro_filtered")
 
         if fp is not None:
-            row += list(fp)
+            row += [fp[0], fp[1], fp[2], fp[3]]
         else:
-            row += [""] * config.NUM_FLEX
+            row += ["", "", "", ""]
 
         row += [pp if pp is not None else ""]
 
@@ -186,9 +189,9 @@ class DataLogger:
             row += ["", "", ""]
 
         if ff is not None:
-            row += list(ff)
+            row += [ff[0], ff[1], ff[2], ff[3]]
         else:
-            row += [""] * config.NUM_FLEX
+            row += ["", "", "", ""]
 
         row += [pf if pf is not None else ""]
 
