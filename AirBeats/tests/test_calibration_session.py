@@ -30,6 +30,8 @@ import tempfile
 _tmp_cal = tempfile.mktemp(suffix=".json")
 class _SafeConfig:
     CALIBRATION_FILE = _tmp_cal
+    ADC_RESOLUTION_BITS = config.ADC_RESOLUTION_BITS
+    FLEX_RAIL_MARGIN_ADC = config.FLEX_RAIL_MARGIN_ADC
 ns["config"] = _SafeConfig
 _tmp_files = [_tmp_cal]
 
@@ -42,9 +44,10 @@ print("=" * 60)
 
 
 class FakeAcq:
-    """Simulates the acquisition thread's last_processed packets."""
+    """Simulates the acquisition thread's last_processed packets and calib_sink."""
     def __init__(self):
         self.last_processed = None
+        self.calib_sink = None
         self._values = [320, 310, 315, 300]
 
     def set_pose(self, sensor, straight=True):
@@ -65,6 +68,8 @@ class FakeAcq:
             "pressure": 0,
             "timestamp_ms": int(time.time() * 1000),
         }
+        if self.calib_sink is not None:
+            self.calib_sink.append(list(self._values))
 
 
 class FakeDashboard:
@@ -187,11 +192,73 @@ timer = FakeTimer(dash, acq)
 sess = CalibrationSession(cal2, acq, dash)
 acq.last_processed = {"flex": [320, 310, 315, 300], "pressure": 0, "timestamp_ms": 0}
 sess.start()
+sess.handle_command("")  # enter COLLECT_STRAIGHT so calib_sink is active
+assert acq.calib_sink is not None, "calib_sink should be set during collection"
 sess.handle_command("x")
 assert sess.state == CalibrationSession.IDLE, "Cancel should return to IDLE"
+assert acq.calib_sink is None, "Cancel must clear calib_sink"
 assert (cal2.flex[0].straight_adc, cal2.flex[0].bent_adc) == orig_flex1, \
     "Cancel must not modify profiles"
-print("PASS: Cancellation leaves profiles untouched")
+print("PASS: Cancellation clears calib_sink and leaves profiles untouched")
+
+# ── Test zero-sample collection retries same prompt ───────────────────────────
+print()
+print("Testing zero-sample retry...")
+cal_zero = Calibration()
+acq_zero = FakeAcq()
+dash_zero = FakeDashboard()
+sess_zero = CalibrationSession(cal_zero, acq_zero, dash_zero)
+CalibrationSession.COLLECT_TICKS = 4
+acq_zero.last_processed = {"flex": [320, 310, 315, 300], "pressure": 0, "timestamp_ms": 0}
+sess_zero.start()
+sess_zero.handle_command("")  # enter COLLECT_STRAIGHT
+assert sess_zero.state == CalibrationSession.COLLECT_STRAIGHT
+# Fire all scheduled callbacks WITHOUT calling acq_zero.tick() (no samples arrive)
+while dash_zero.pending:
+    _, fn = dash_zero.pending.pop(0)
+    fn()
+assert sess_zero.state == CalibrationSession.PROMPT_STRAIGHT, \
+    f"Zero samples should return to PROMPT_STRAIGHT, got {sess_zero.state}"
+assert acq_zero.calib_sink is None, "calib_sink should be cleared after zero-sample finish"
+print("PASS: Zero-sample collection returns to same prompt state")
+
+# ── Test rejection of rail readings ───────────────────────────────────────────
+print()
+print("Testing rail rejection...")
+cal_rail = Calibration()
+orig_rail_flex0 = (cal_rail.flex[0].straight_adc, cal_rail.flex[0].bent_adc)
+
+class RailAcq(FakeAcq):
+    def set_pose(self, sensor, straight=True):
+        if sensor == 0:
+            self._values[0] = 2 if straight else 380  # <= FLEX_RAIL_MARGIN_ADC (5)
+        else:
+            super().set_pose(sensor, straight=straight)
+
+acq_rail = RailAcq()
+dash_rail = FakeDashboard()
+timer_rail = FakeTimer(dash_rail, acq_rail)
+sess_rail = CalibrationSession(cal_rail, acq_rail, dash_rail)
+CalibrationSession.COLLECT_TICKS = 4
+acq_rail.last_processed = {"flex": [320, 310, 315, 300], "pressure": 0, "timestamp_ms": 0}
+sess_rail.start()
+for sensor in range(4):
+    acq_rail.set_pose(sensor, straight=True)
+    sess_rail.handle_command("")
+    while sess_rail.state == CalibrationSession.COLLECT_STRAIGHT:
+        timer_rail.run_pending(1)
+    acq_rail.set_pose(sensor, straight=False)
+    sess_rail.handle_command("")
+    while sess_rail.state == CalibrationSession.COLLECT_BENT:
+        timer_rail.run_pending(1)
+assert sess_rail.state == CalibrationSession.CONFIRM
+sess_rail.handle_command("")
+assert sess_rail.state == CalibrationSession.IDLE
+assert (cal_rail.flex[0].straight_adc, cal_rail.flex[0].bent_adc) == orig_rail_flex0, \
+    f"Rail Flex1 should keep old profile: {cal_rail.flex[0]}"
+assert abs(cal_rail.flex[1].straight_adc - 300) < 1.0, \
+    "Non-rail sensors should still calibrate normally"
+print("PASS: Rail-reading sensor rejected, old profile kept")
 
 # ── Test rejection of tiny range ─────────────────────────────────────────────
 print()

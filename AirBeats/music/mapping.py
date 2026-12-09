@@ -14,23 +14,26 @@
 #
 # Sensor          →  Musical parameter        →  Range / unit
 # ────────────────┼──────────────────────────┼─────────────────────────────
-# Flex 1 (finger) →  Note trigger + degree    →  Scale degree 0
-# Flex 2          →  Note trigger + degree    →  Scale degree 1
-# Flex 3          →  Note trigger + degree    →  Scale degree 2
-# Flex 4          →  Note trigger + degree    →  Scale degree 3
+# Flex 1 (finger) →  Note trigger            →  E5  (scale degree 0 in tilt mode)
+# Flex 2          →  Note trigger            →  D#5 (scale degree 1 in tilt mode)
+# Flex 3          →  Note trigger            →  B4  (scale degree 2 in tilt mode)
+# Flex 4          →  Note trigger            →  A4  (scale degree 3 in tilt mode)
+#   Notes come from config.FINGER_NOTES_MIDI (Fur Elise). In tilt-to-scale
+#   mode ('g'), the fingers play scale degrees and roll picks the scale.
 # Pressure        →  Velocity (loudness)      →  0–127 (MIDI velocity)
-# Roll            →  Octave shift             →  -2 to +2 octaves from base
+# Roll            →  Octave shift (OFF for    →  -2 to +2 octaves from base
+#                    now) / scale in 'g' mode
 # Pitch           →  Pitch bend               →  -8192 to +8191 (MIDI bend)
-# Gesture         →  Performance mode         →  PLAY / MUTE / RELEASE_ALL / TREMOLO
+# Gesture         →  Performance mode         →  PLAY / TREMOLO
 # Motion intensity→  Modulation depth        →  0–127 (MIDI CC 1)
 #
 # ─────────────────────────────────────────────────────────────────────────────
 # Note triggering with hysteresis
 # ─────────────────────────────────────────────────────────────────────────────
 # Each finger has two thresholds:
-#   trigger_on  = GESTURE_CLOSE_THRESHOLD (0.7) — bend past this → note ON
-#   trigger_off = GESTURE_OPEN_THRESHOLD  (0.3) — straighten past this → note OFF
-# The gap between 0.3 and 0.7 is the hysteresis band. It prevents rapid
+#   trigger_on  = NOTE_ON_THRESHOLD  (0.35) — bend past this → note ON
+#   trigger_off = NOTE_OFF_THRESHOLD (0.15) — straighten past this → note OFF
+# The gap between 0.15 and 0.35 is the hysteresis band. It prevents rapid
 # on/off oscillation when the finger is at a borderline position.
 # =============================================================================
 
@@ -115,6 +118,15 @@ class MusicalMapping:
         # Velocity captured at note-on time (held until note-off)
         self._finger_velocity = [0, 0, 0, 0]
 
+        # MIDI note each finger started. Note-off releases exactly this note,
+        # so a scale or octave change while a finger is bent cannot leave
+        # the old note sounding.
+        self._finger_note = [None, None, None, None]
+
+        # Tilt-to-scale mode ('g'): roll picks the scale from TILT_SCALES.
+        self._tilt_scales = False
+        self._tilt_zone   = None
+
         # Previous octave for change detection
         self._prev_octave_shift = 0
 
@@ -165,10 +177,40 @@ class MusicalMapping:
         self.set_scale(new_name)
         return new_name
 
+    @property
+    def tilt_scales(self) -> bool:
+        return self._tilt_scales
+
+    def toggle_tilt_scales(self) -> bool:
+        """Turn tilt-to-scale mode on or off. Returns the new state."""
+        self._tilt_scales = not self._tilt_scales
+        self._tilt_zone = None
+        return self._tilt_scales
+
+    def _update_tilt_scale(self, roll: float):
+        """Pick the scale from the roll angle (tilt-to-scale mode only)."""
+        n = len(config.TILT_SCALES)
+        width = config.TILT_SCALE_ZONE_DEG
+        # Zone centres are spaced `width` apart, with the middle zone level.
+        def zone_for(angle):
+            z = int(round(angle / width)) + n // 2
+            return max(0, min(n - 1, z))
+        zone = zone_for(roll)
+        if self._tilt_zone is not None and zone != self._tilt_zone:
+            # Hysteresis: only leave the current zone after tilting
+            # TILT_SCALE_HYSTERESIS_DEG past its edge.
+            centre = (self._tilt_zone - n // 2) * width
+            if abs(roll - centre) < width / 2 + config.TILT_SCALE_HYSTERESIS_DEG:
+                zone = self._tilt_zone
+        if zone != self._tilt_zone:
+            self._tilt_zone = zone
+            self.set_scale(config.TILT_SCALES[zone])
+
     def reset(self):
         """Clear all note states (e.g. when switching scales)."""
         self._finger_active   = [False, False, False, False]
         self._finger_velocity  = [0, 0, 0, 0]
+        self._finger_note      = [None, None, None, None]
         self._prev_octave_shift = 0
         self._pitch_bend       = 0
         self._mode              = "PLAY"
@@ -208,60 +250,55 @@ class MusicalMapping:
         prev_mode = self._mode
         self._mode = self._gesture_to_mode(gesture_id, gesture_name)
 
-        # If mode switched to MUTE, release all active notes
-        if self._mode == "MUTE" and prev_mode != "MUTE":
-            for i in range(4):
-                if self._finger_active[i]:
-                    note = self._midi_note_for_finger(i, roll)
-                    released_notes.append({"finger": i, "midi_note": note})
-                    self._finger_active[i] = False
-        elif self._mode == "RELEASE_ALL":
-            for i in range(4):
-                if self._finger_active[i]:
-                    note = self._midi_note_for_finger(i, roll)
-                    released_notes.append({"finger": i, "midi_note": note})
-                    self._finger_active[i] = False
-            self._mode = "PLAY"  # RELEASE_ALL is a one-shot
+        if self._tilt_scales:
+            self._update_tilt_scale(roll)
 
         # --- 2. Note triggering with hysteresis ---
         if self._mode != "MUTE":
             for i in range(4):
                 bend = flex_pct[i] if i < len(flex_pct) else 0.0
 
-                if not self._finger_active[i] and bend >= config.GESTURE_CLOSE_THRESHOLD:
+                if not self._finger_active[i] and bend >= config.NOTE_ON_THRESHOLD:
                     # Note ON
                     self._finger_active[i]  = True
                     velocity = self._pressure_to_velocity(pressure_pct)
                     self._finger_velocity[i] = velocity
                     midi_note = self._midi_note_for_finger(i, roll)
+                    self._finger_note[i] = midi_note
                     active_notes.append({
                         "finger": i,
                         "midi_note": midi_note,
                         "velocity": velocity,
                     })
 
-                elif self._finger_active[i] and bend <= config.GESTURE_OPEN_THRESHOLD:
-                    # Note OFF
+                elif self._finger_active[i] and bend <= config.NOTE_OFF_THRESHOLD:
+                    # Note OFF: release the note this finger started
                     self._finger_active[i] = False
-                    midi_note = self._midi_note_for_finger(i, roll)
+                    midi_note = self._finger_note[i]
+                    self._finger_note[i] = None
                     released_notes.append({
                         "finger": i,
                         "midi_note": midi_note,
                     })
 
         # --- 3. Octave shift from roll ---
-        octave_shift = self._roll_to_octave(roll)
+        # Tilt-to-octave is turned OFF for now (it moved Fur Elise notes up or
+        # down an octave whenever the hand tilted past 30 degrees).
+        # To turn it back on, swap the next two lines:
+        # octave_shift = 0 if self._tilt_scales else self._roll_to_octave(roll)
+        octave_shift = 0
         if octave_shift != self._prev_octave_shift:
             # Octave changed — need to retrigger active notes at new octave
             # Release current notes first
             for i in range(4):
                 if self._finger_active[i]:
-                    old_note = self._midi_note_for_finger(i, self._prev_roll_for_octave)
-                    released_notes.append({"finger": i, "midi_note": old_note})
+                    released_notes.append({"finger": i,
+                                           "midi_note": self._finger_note[i]})
             # Retrigger at new octave
             for i in range(4):
                 if self._finger_active[i]:
                     new_note = self._midi_note_for_finger(i, roll)
+                    self._finger_note[i] = new_note
                     active_notes.append({
                         "finger": i,
                         "midi_note": new_note,
@@ -304,6 +341,19 @@ class MusicalMapping:
           midi_note = root_note + octave_offset + scale_pattern[degree % len(pattern)]
                       + 12 * (degree // len(pattern))
         """
+        # Octave shift from roll (off in tilt-to-scale mode: roll picks
+        # the scale there instead)
+        # Tilt-to-octave is turned OFF for now (it moved Fur Elise notes up or
+        # down an octave whenever the hand tilted past 30 degrees).
+        # To turn it back on, swap the next two lines:
+        # octave_shift = 0 if self._tilt_scales else self._roll_to_octave(roll)
+        octave_shift = 0
+
+        if config.FINGER_NOTES_MIDI and not self._tilt_scales:
+            midi = (config.FINGER_NOTES_MIDI[finger_index]
+                    + (self._base_octave + octave_shift) * 12)
+            return max(0, min(127, midi))
+
         degree = self._finger_degrees[finger_index]
         pattern = self._scale_pattern
         pattern_len = len(pattern)
@@ -313,8 +363,6 @@ class MusicalMapping:
         index_in_pattern = degree % pattern_len
         semitones = pattern[index_in_pattern] + 12 * scale_octave
 
-        # Octave shift from roll
-        octave_shift = self._roll_to_octave(roll)
         total_octave = self._base_octave + octave_shift
 
         midi = self._root_note + total_octave * 12 + semitones
@@ -378,14 +426,12 @@ class MusicalMapping:
         """
         Map detected gesture to a performance mode.
 
-        CLOSED_FIST → MUTE (palm mute, like resting hand on guitar strings)
+        CLOSED_FIST no longer mutes: bending all fingers plays all notes.
         OPEN_HAND  → PLAY (normal performance)
         SHAKE      → TREMOLO (rapid note repetition effect)
         Other      → keep current mode
         """
-        if gesture_id == 1:   # CLOSED_FIST
-            return "MUTE"
-        elif gesture_id == 11:  # SHAKE
+        if gesture_id == 11:  # SHAKE
             return "TREMOLO"
         elif gesture_id == 0:  # OPEN_HAND
             return "PLAY"

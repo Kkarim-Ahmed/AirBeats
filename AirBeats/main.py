@@ -177,6 +177,7 @@ class CalibrationSession:
         self._samples    = []
         self._tick_count = 0
         self.state       = collect_state
+        self._acq.calib_sink = self._samples   # filled by the acquisition thread
         pose = "STRAIGHT" if collect_state == self.COLLECT_STRAIGHT else "BENT"
         print(f"         Sampling {pose} for 2 seconds... keep the finger still.")
         self._dashboard.schedule_callback(self.COLLECT_INTERVAL_MS,
@@ -185,10 +186,6 @@ class CalibrationSession:
     def _collect_tick(self):
         if self.state not in (self.COLLECT_STRAIGHT, self.COLLECT_BENT):
             return  # cancelled
-
-        p = self._acq.last_processed
-        if p is not None:
-            self._samples.append(p["flex"][self.sensor])
 
         self._tick_count += 1
 
@@ -203,8 +200,18 @@ class CalibrationSession:
                                               self._collect_tick)
 
     def _finish_collection(self):
-        avg = sum(self._samples) / len(self._samples) if self._samples else 0.0
-        n   = len(self._samples)
+        self._acq.calib_sink = None
+        values = [row[self.sensor] for row in self._samples
+                  if self.sensor < len(row)]
+        n = len(values)
+        if n == 0:
+            # No packets arrived: never average nothing into 0.0.
+            print("         ! No readings arrived from the glove in 2 seconds.")
+            print("           Check the cable / port, then press Enter to retry.")
+            self.state = (self.PROMPT_STRAIGHT if self.state == self.COLLECT_STRAIGHT
+                          else self.PROMPT_BENT)
+            return
+        avg = sum(values) / n
 
         if self.state == self.COLLECT_STRAIGHT:
             self._straight_avg = avg
@@ -233,7 +240,15 @@ class CalibrationSession:
     def _validate_sensor(self):
         straight, bent = self._measured[self.sensor]
         rng = bent - straight
-        if abs(rng) < self.MIN_RANGE_ADC:
+        adc_max = (1 << config.ADC_RESOLUTION_BITS) - 1
+        margin = config.FLEX_RAIL_MARGIN_ADC
+        if any(v <= margin or v >= adc_max - margin for v in (straight, bent)):
+            print()
+            print(f"  ! Flex{self.sensor+1} REJECTED: it reads {straight:.0f} / {bent:.0f}, "
+                  f"which means a loose or shorted wire.")
+            print(f"    Previous profile for this sensor is KEPT.")
+            self._measured[self.sensor] = None
+        elif abs(rng) < self.MIN_RANGE_ADC:
             print()
             print(f"  ! Flex{self.sensor+1} REJECTED: range is only {rng:+.1f} ADC "
                   f"(needs at least ±{self.MIN_RANGE_ADC:.0f}).")
@@ -278,8 +293,7 @@ class CalibrationSession:
             self._cal.save(config.CALIBRATION_FILE)
             print(f"\n  [Calib] {applied} sensor(s) calibrated and saved to "
                   f"{config.CALIBRATION_FILE}")
-            print(f"  [Calib] Note: the new calibration takes effect on the next")
-            print(f"  [Calib] acquisition restart (profiles are loaded at startup).")
+            print(f"  [Calib] The new calibration is active now.")
         else:
             print("\n  [Calib] No sensors passed validation. Nothing saved.")
         self.state = self.FINISHED
@@ -287,6 +301,7 @@ class CalibrationSession:
         print(f"  [Calib] Returning to normal operation. Press d to verify.")
 
     def _cancel(self):
+        self._acq.calib_sink = None
         self.state = self.IDLE
         print(f"\n  [Calib] Cancelled. Existing calibration profiles are untouched.")
 
@@ -354,6 +369,10 @@ class AcquisitionThread(threading.Thread):
         # atomic, so no lock is needed for this read-only diagnostic access.
         self.last_processed = None
 
+        # While calibration is sampling, this is a list and every raw flex
+        # reading is appended to it, so calibration sees every packet.
+        self.calib_sink = None
+
     def run(self):
         self._t_start = time.perf_counter()
 
@@ -361,6 +380,10 @@ class AcquisitionThread(threading.Thread):
             raw = self._reader.read_packet()
             if raw is None:
                 continue
+
+            sink = self.calib_sink
+            if sink is not None:
+                sink.append(list(raw["flex"]))
 
             # Phase 2: calibration + filtering
             processed = self._processor.process(raw)
@@ -426,6 +449,7 @@ def main():
     print("    s  → stop recording")
     print("    f  → cycle filter")
     print("    m  → cycle musical scale")
+    print("    g  → toggle tilt-to-scale (tilt hand to change scale)")
     print("    i  → cycle instrument")
     print("    t  → test tone (play C4 for 1 second directly)")
     print("    d  → diagnostic info (sensor values, note counts)")
@@ -536,6 +560,13 @@ def main():
         elif cmd == "m":
             new_scale = mapping.cycle_scale()
             print(f"[Main] Scale → {new_scale}")
+        elif cmd == "g":
+            on = mapping.toggle_tilt_scales()
+            if on:
+                print(f"[Main] Tilt-to-scale ON: tilt your hand left/right to pick "
+                      f"a scale ({', '.join(config.TILT_SCALES)}).")
+            else:
+                print("[Main] Tilt-to-scale OFF: fingers play the Fur Elise notes.")
         elif cmd == "i":
             if synth.is_running:
                 new_inst = synth.cycle_instrument()
@@ -598,7 +629,7 @@ def main():
 
                 print("  PER-SENSOR TRACE:")
                 print(f"  {'Ch':<4} {'Raw ADC':>8} {'Calib %':>8} {'Filt %':>8} "
-                      f"{'>=70%':>6} {'<=30%':>6} {'Held':>6} {'Note':>8} {'Velocity':>9}")
+                      f"{'ON?':>6} {'OFF?':>6} {'Held':>6} {'Note':>8} {'Velocity':>9}")
                 print(f"  {'─'*4} {'─'*8} {'─'*8} {'─'*8} {'─'*6} {'─'*6} {'─'*6} {'─'*8} {'─'*9}")
 
                 for i in range(4):
@@ -606,8 +637,8 @@ def main():
                     pct_val = flex_pct[i] if i < len(flex_pct) else 0.0
                     filt_val = flex_filtered[i] if flex_filtered and i < len(flex_filtered) else None
 
-                    above_on  = pct_val >= config.GESTURE_CLOSE_THRESHOLD
-                    below_off = pct_val <= config.GESTURE_OPEN_THRESHOLD
+                    above_on  = pct_val >= config.NOTE_ON_THRESHOLD
+                    below_off = pct_val <= config.NOTE_OFF_THRESHOLD
                     held      = finger_active[i] if i < len(finger_active) else False
 
                     # What MIDI note would this finger produce?
@@ -626,14 +657,14 @@ def main():
 
                 # --- Thresholds ---
                 print(f"  TRIGGER THRESHOLDS:")
-                print(f"    Note ON  (close): {config.GESTURE_CLOSE_THRESHOLD:.2f} "
-                      f"({config.GESTURE_CLOSE_THRESHOLD*100:.0f}%)")
-                print(f"    Note OFF (open):  {config.GESTURE_OPEN_THRESHOLD:.2f} "
-                      f"({config.GESTURE_OPEN_THRESHOLD*100:.0f}%)")
-                print(f"    Hysteresis band:  {config.GESTURE_OPEN_THRESHOLD:.2f} – "
-                      f"{config.GESTURE_CLOSE_THRESHOLD:.2f} "
-                      f"({config.GESTURE_OPEN_THRESHOLD*100:.0f}%–"
-                      f"{config.GESTURE_CLOSE_THRESHOLD*100:.0f}%)")
+                print(f"    Note ON  (close): {config.NOTE_ON_THRESHOLD:.2f} "
+                      f"({config.NOTE_ON_THRESHOLD*100:.0f}%)")
+                print(f"    Note OFF (open):  {config.NOTE_OFF_THRESHOLD:.2f} "
+                      f"({config.NOTE_OFF_THRESHOLD*100:.0f}%)")
+                print(f"    Hysteresis band:  {config.NOTE_OFF_THRESHOLD:.2f} – "
+                      f"{config.NOTE_ON_THRESHOLD:.2f} "
+                      f"({config.NOTE_OFF_THRESHOLD*100:.0f}%–"
+                      f"{config.NOTE_ON_THRESHOLD*100:.0f}%)")
                 print()
 
                 # --- Musical state ---
@@ -678,15 +709,15 @@ def main():
                 # --- Diagnosis hint ---
                 print("  DIAGNOSIS:")
                 max_pct = max(flex_pct) if flex_pct else 0
-                if max_pct < config.GESTURE_CLOSE_THRESHOLD:
+                if max_pct < config.NOTE_ON_THRESHOLD:
                     print(f"    ! Max flex% is {max_pct*100:.1f}% — below the "
-                          f"{config.GESTURE_CLOSE_THRESHOLD*100:.0f}% trigger threshold.")
+                          f"{config.NOTE_ON_THRESHOLD*100:.0f}% trigger threshold.")
                     print(f"    ! Notes will NOT trigger. The calibration ranges may")
                     print(f"    ! not match the physical sensor values when worn.")
                     print(f"    ! Check the 'Calib %' column above vs the raw ADC values.")
                 else:
                     print(f"    Max flex% is {max_pct*100:.1f}% — above trigger threshold.")
-                    n_held = sum(1 for v in flex_pct if v >= config.GESTURE_CLOSE_THRESHOLD)
+                    n_held = sum(1 for v in flex_pct if v >= config.NOTE_ON_THRESHOLD)
                     print(f"    {n_held} finger(s) currently above trigger threshold.")
                 print("=" * 72)
                 print()

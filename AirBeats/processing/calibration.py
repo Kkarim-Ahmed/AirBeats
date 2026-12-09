@@ -42,6 +42,7 @@ import math
 import numpy as np
 from dataclasses import dataclass, field, asdict
 from typing import List, Optional
+import config
 
 
 # =============================================================================
@@ -93,6 +94,13 @@ class FlexCalibrationProfile:
         if abs(self.range_adc) < 1.0:
             # Degenerate calibration — both endpoints are the same.
             # Return 0.0 rather than dividing by near-zero.
+            return 0.0
+        # A reading at the ADC rails (0 or 1023) means a loose or shorted
+        # sensor, not a bend. Clamping it would read as 100% forever and
+        # hold the note on, so treat it as straight instead.
+        adc_max = (1 << config.ADC_RESOLUTION_BITS) - 1
+        if (raw_adc <= config.FLEX_RAIL_MARGIN_ADC
+                or raw_adc >= adc_max - config.FLEX_RAIL_MARGIN_ADC):
             return 0.0
         raw_norm = (raw_adc - self.straight_adc) / self.range_adc
         return max(0.0, min(1.0, raw_norm))

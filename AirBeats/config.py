@@ -125,6 +125,11 @@ MOTION_THRESHOLD_DEG_S = 15.0
 GESTURE_OPEN_THRESHOLD  = 0.3
 GESTURE_CLOSE_THRESHOLD = 0.7
 
+# A flex reading this close to 0 or 1023 means the sensor is disconnected
+# (loose wire) or shorted: a working divider never reaches the rails.
+# Such readings count as 0% bend instead of 100%.
+FLEX_RAIL_MARGIN_ADC = 5
+
 # Hand tilt threshold (degrees from level).
 GESTURE_TILT_THRESHOLD  = 30.0
 
@@ -164,8 +169,30 @@ BASE_OCTAVE = 0
 #   finger 3 → degree 3 → perfect fifth (G)
 FINGER_SCALE_DEGREES = [0, 1, 2, 3]
 
+# Note trigger window (bend fraction 0.0-1.0 of the calibrated range).
+# A note starts when the bend reaches NOTE_ON_THRESHOLD and stops when the
+# finger straightens back below NOTE_OFF_THRESHOLD. Flex sensors only move
+# ~30-40 ADC counts, so a low ON point lets a partial bend count.
+NOTE_ON_THRESHOLD  = 0.35
+NOTE_OFF_THRESHOLD = 0.15
+
+# Fixed piano note per finger (MIDI numbers), for Fur Elise:
+#   Flex1 = E5 (76), Flex2 = D#5 (75), Flex3 = B4 (71), Flex4 = A4 (69)
+# Set to None to use the scale (FINGER_SCALE_DEGREES) instead.
+FINGER_NOTES_MIDI = [76, 75, 71, 69]
+
+# Tilt-to-scale mode (toggle with 'g' while running). When ON, the fingers
+# play scale degrees and the hand's roll picks the scale, left to right.
+# Each zone is TILT_SCALE_ZONE_DEG wide; the middle zone is level.
+TILT_SCALES = ["natural_minor", "pentatonic_minor", "major",
+               "pentatonic_major", "blues"]
+TILT_SCALE_ZONE_DEG       = 30.0
+TILT_SCALE_HYSTERESIS_DEG = 5.0   # extra tilt needed to leave a zone
+
 # Octave tilt threshold (degrees of roll for one octave shift).
 # Roll beyond this → +1 or -1 octave. Beyond 2x this → +2 or -2.
+# NOTE: tilt-to-octave is currently turned off in music/mapping.py
+# (search for "Tilt-to-octave"). This value is unused until it is back on.
 OCTAVE_TILT_THRESHOLD_DEG = 30.0
 
 # Pitch bend range (degrees of pitch for full bend).

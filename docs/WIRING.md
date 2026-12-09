@@ -9,13 +9,13 @@ The pins match `Arduino/AirBeats_DAQ/AirBeats_DAQ.ino`.
 
 Each sensor is wired the same way: **sensor between +5V and the analog pin, with a 10 kΩ resistor from that pin to GND.**
 
-| Mega pin | Sensor | Plays (C minor pentatonic) |
+| Mega pin | Sensor | Plays (Für Elise notes) |
 |---|---|---|
 | A0 | Pressure (FSR) | loudness (note velocity) |
-| A1 | Flex 1 | C |
-| A2 | Flex 2 | Eb |
-| A3 | Flex 3 | F |
-| A4 | Flex 4 | G |
+| A1 | Flex 1 | E5 |
+| A2 | Flex 2 | D#5 |
+| A3 | Flex 3 | B4 |
+| A4 | Flex 4 | A4 |
 
 ```
 +5V ──[ flex / FSR ]──┬── Ax

@@ -28,7 +28,7 @@ engine = MidiEngine(synth)
 
 # Start the real audio stream (callback mode) so voices render through the
 # actual mixing path. Audio goes to the default output device — a short
-# 261 Hz note WILL be audible during this test.
+# 659 Hz note (E5) WILL be audible during this test.
 synth.start()
 assert synth.is_running, "Synthesizer failed to start"
 
@@ -85,7 +85,7 @@ baseline = max(captured)
 print(f"\n  Baseline (no notes) DAC peak: {baseline:.6f}")
 
 # ── Phase 2: bend finger 0 ───────────────────────────────────────────────────
-# Ramp the ADC from 310 to 380 (crosses the 70% threshold at ~357)
+# Ramp the ADC from 310 to 380 (crosses the 35% threshold at ~332)
 captured.clear()
 for i in range(1, 9):
     feed([310 + i * 9, 300, 320, 305])
@@ -105,7 +105,7 @@ assert synth.active_note_count >= 1, "Synth should hold an active note"
 active_note = next(iter(synth._active_notes_set))
 print(f"  Active MIDI note in synth: {active_note} "
       f"({mapping._note_name(active_note)} = {440*2**((active_note-69)/12):.1f} Hz)")
-assert active_note == 60, f"Expected C4 (60) at resting roll, got {active_note}"
+assert active_note == 76, f"Expected E5 (76) at resting roll, got {active_note}"
 
 # ── Phase 3: hold and verify sustain ─────────────────────────────────────────
 # Piano envelope: peak amplitude 0.0625 (vel 20) decays to sustain = 0.3 of
@@ -146,5 +146,5 @@ assert engine.active_note_count == 0, "MIDI engine should be empty"
 synth.stop()
 print()
 print("=" * 72)
-print("PASS: bend -> audible C4 (261.6 Hz) -> sustain -> straighten -> silence")
+print("PASS: bend -> audible E5 (659.3 Hz) -> sustain -> straighten -> silence")
 print("=" * 72)

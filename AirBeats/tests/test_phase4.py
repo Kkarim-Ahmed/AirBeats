@@ -20,37 +20,44 @@ assert len(SCALES["major"]) == 7
 print("  PASS: Scale definitions valid")
 
 # =============================================================================
-# Test 2: Note computation — pentatonic minor
+# Test 2: Note computation — fixed Fur Elise notes & scale mode
 # =============================================================================
 print()
 m = MusicalMapping(scale_name="pentatonic_minor", root_note=60, base_octave=0)
 m.print_summary()
 
-# Finger 0 → degree 0 → root → C4 = MIDI 60
+# Default mode uses config.FINGER_NOTES_MIDI = [76, 75, 71, 69] (E5, D#5, B4, A4)
 note0 = m._midi_note_for_finger(0, roll=0.0)
-assert note0 == 60, f"Finger 0 should be C4 (60), got {note0}"
-print(f"  Finger 0 (root): MIDI {note0} = {m._note_name(note0)}")
+assert note0 == 76, f"Finger 0 should be E5 (76), got {note0}"
+print(f"  Finger 0 (default): MIDI {note0} = {m._note_name(note0)}")
 
-# Finger 1 → degree 1 → minor third → Eb4 = MIDI 63
 note1 = m._midi_note_for_finger(1, roll=0.0)
-assert note1 == 63, f"Finger 1 should be Eb4 (63), got {note1}"
-print(f"  Finger 1 (min 3rd): MIDI {note1} = {m._note_name(note1)}")
+assert note1 == 75, f"Finger 1 should be D#5 (75), got {note1}"
+print(f"  Finger 1 (default): MIDI {note1} = {m._note_name(note1)}")
 
-# Finger 2 → degree 2 → perfect fourth → F4 = MIDI 65
 note2 = m._midi_note_for_finger(2, roll=0.0)
-assert note2 == 65, f"Finger 2 should be F4 (65), got {note2}"
-print(f"  Finger 2 (4th): MIDI {note2} = {m._note_name(note2)}")
+assert note2 == 71, f"Finger 2 should be B4 (71), got {note2}"
+print(f"  Finger 2 (default): MIDI {note2} = {m._note_name(note2)}")
 
-# Finger 3 → degree 3 → perfect fifth → G4 = MIDI 67
 note3 = m._midi_note_for_finger(3, roll=0.0)
-assert note3 == 67, f"Finger 3 should be G4 (67), got {note3}"
-print(f"  Finger 3 (5th): MIDI {note3} = {m._note_name(note3)}")
-print("  PASS: Pentatonic minor note mapping")
+assert note3 == 69, f"Finger 3 should be A4 (69), got {note3}"
+print(f"  Finger 3 (default): MIDI {note3} = {m._note_name(note3)}")
+print("  PASS: Fixed Fur Elise note mapping")
+
+# In tilt-to-scale mode, fingers play scale degrees (pentatonic_minor: 60, 63, 65, 67)
+assert m.toggle_tilt_scales() is True
+assert m._midi_note_for_finger(0, roll=0.0) == 60
+assert m._midi_note_for_finger(1, roll=0.0) == 63
+assert m._midi_note_for_finger(2, roll=0.0) == 65
+assert m._midi_note_for_finger(3, roll=0.0) == 67
+assert m.toggle_tilt_scales() is False
+print("  PASS: Pentatonic minor scale mapping in tilt-to-scale mode")
 
 # =============================================================================
-# Test 3: Octave shift from roll
+# Test 3: Octave shift from roll (disabled)
 # =============================================================================
 print()
+# Direct _roll_to_octave() helper still maps tilt angles to octave offsets
 # Level hand → octave 0
 assert m._roll_to_octave(0.0) == 0
 # Tilt right 35° → octave +1
@@ -63,14 +70,31 @@ assert m._roll_to_octave(-35.0) == -1
 assert m._roll_to_octave(-65.0) == -2
 print("  PASS: Roll-to-octave mapping")
 
-# Verify octave actually shifts the note
+# Tilt-to-octave is OFF: roll does not shift finger notes in _midi_note_for_finger
 note_level = m._midi_note_for_finger(0, roll=0.0)
-note_up    = m._midi_note_for_finger(0, roll=35.0)
-note_down  = m._midi_note_for_finger(0, roll=-35.0)
-assert note_up   == note_level + 12, f"Octave +1 should add 12 semitones"
-assert note_down == note_level - 12, f"Octave -1 should subtract 12 semitones"
-print(f"  Level={note_level}, +1oct={note_up}, -1oct={note_down}")
-print("  PASS: Octave shift changes note")
+for r in (35.0, 80.0, -35.0, -80.0):
+    note_tilted = m._midi_note_for_finger(0, roll=r)
+    assert note_tilted == note_level, (
+        f"Roll {r} should not change note (expected {note_level}, got {note_tilted})"
+    )
+print(f"  Roll 0/+35/+80/-35/-80 all give note={note_level}")
+
+# Holding a bent finger while roll changes produces octave_shift=0 and no release/retrigger
+m.reset()
+p_roll = {"flex_pct": [0.6, 0.05, 0.05, 0.05], "pressure_pct": 0.5,
+          "roll": 0.0, "pitch": 0.0, "motion_intensity": 0.0,
+          "gesture_id": -1, "gesture_name": "UNKNOWN"}
+res = m.update(p_roll)
+assert res["octave_shift"] == 0
+assert len(res["active_notes"]) == 1 and res["active_notes"][0]["midi_note"] == 76
+for r in (35.0, 80.0, -80.0, 0.0):
+    p_roll["roll"] = r
+    res = m.update(p_roll)
+    assert res["octave_shift"] == 0, f"Expected octave_shift=0 at roll={r}, got {res['octave_shift']}"
+    assert res["active_notes"] == [], f"No retrigger expected at roll={r}, got {res['active_notes']}"
+    assert res["released_notes"] == [], f"No release expected at roll={r}, got {res['released_notes']}"
+    assert m._finger_note[0] == 76
+print("  PASS: Tilt-to-octave disabled (roll keeps notes unchanged, no retrigger)")
 
 # =============================================================================
 # Test 4: Note triggering with hysteresis
@@ -86,31 +110,37 @@ result = m.update(p)
 assert len(result["active_notes"]) == 0, "No notes should trigger when all extended"
 print("  PASS: No notes when fingers extended")
 
-# Bend finger 0 past 0.7 → note ON
-p["flex_pct"] = [0.8, 0.05, 0.05, 0.05]
+# Bend finger 0 to 0.25 (below NOTE_ON_THRESHOLD=0.35) → still no notes
+p["flex_pct"] = [0.25, 0.05, 0.05, 0.05]
+result = m.update(p)
+assert len(result["active_notes"]) == 0, "Should not trigger below 0.35"
+
+# Bend finger 0 past NOTE_ON_THRESHOLD (0.35) → note ON
+p["flex_pct"] = [0.40, 0.05, 0.05, 0.05]
 result = m.update(p)
 assert len(result["active_notes"]) == 1, f"Expected 1 note ON, got {len(result['active_notes'])}"
 assert result["active_notes"][0]["finger"] == 0
-assert result["active_notes"][0]["midi_note"] == 60
+assert result["active_notes"][0]["midi_note"] == 76
 print(f"  Note ON: finger={result['active_notes'][0]['finger']} "
       f"note={result['active_notes'][0]['midi_note']} "
       f"vel={result['active_notes'][0]['velocity']}")
-print("  PASS: Note triggers when finger crosses close threshold")
+print("  PASS: Note triggers when finger crosses NOTE_ON_THRESHOLD (0.35)")
 
-# Finger 0 stays at 0.5 (hysteresis band) → no new events
-p["flex_pct"] = [0.5, 0.05, 0.05, 0.05]
+# Finger 0 stays at 0.25 (hysteresis band 0.15-0.35) → no new events
+p["flex_pct"] = [0.25, 0.05, 0.05, 0.05]
 result = m.update(p)
 assert len(result["active_notes"]) == 0, "No new note events in hysteresis band"
 assert len(result["released_notes"]) == 0, "Note should not release in hysteresis band"
-print("  PASS: No events in hysteresis band (0.3-0.7)")
+print("  PASS: No events in hysteresis band (0.15-0.35)")
 
-# Finger 0 straightens below 0.3 → note OFF
-p["flex_pct"] = [0.1, 0.05, 0.05, 0.05]
+# Finger 0 straightens below NOTE_OFF_THRESHOLD (0.15) → note OFF
+p["flex_pct"] = [0.10, 0.05, 0.05, 0.05]
 result = m.update(p)
 assert len(result["released_notes"]) == 1, f"Expected 1 note OFF, got {len(result['released_notes'])}"
 assert result["released_notes"][0]["finger"] == 0
+assert result["released_notes"][0]["midi_note"] == 76
 print(f"  Note OFF: finger={result['released_notes'][0]['finger']}")
-print("  PASS: Note releases when finger crosses open threshold")
+print("  PASS: Note releases when finger crosses NOTE_OFF_THRESHOLD (0.15)")
 
 # =============================================================================
 # Test 5: Velocity from pressure
@@ -158,23 +188,31 @@ print("  PASS: Pitch angle maps to MIDI pitch bend")
 print()
 m.reset()
 
-# CLOSED_FIST → MUTE
+# CLOSED_FIST no longer mutes: mode stays PLAY and all 4 fingers trigger notes
 p = {"flex_pct": [0.9, 0.9, 0.9, 0.9], "pressure_pct": 0.0,
      "roll": 0, "pitch": 0, "motion_intensity": 0,
      "gesture_id": 1, "gesture_name": "CLOSED_FIST"}
 result = m.update(p)
-assert result["mode"] == "MUTE", f"CLOSED_FIST should → MUTE, got {result['mode']}"
-print("  PASS: CLOSED_FIST → MUTE")
+assert result["mode"] == "PLAY", f"CLOSED_FIST should keep PLAY, got {result['mode']}"
+assert len(result["active_notes"]) == 4, (
+    f"CLOSED_FIST should trigger 4 notes, got {len(result['active_notes'])}")
+print("  PASS: CLOSED_FIST stays PLAY and plays all 4 notes")
 
-# OPEN_HAND → PLAY
+# SHAKE → TREMOLO, OPEN_HAND → PLAY
+p = {"flex_pct": [0.05, 0.05, 0.05, 0.05], "pressure_pct": 0.0,
+     "roll": 0, "pitch": 0, "motion_intensity": 0,
+     "gesture_id": 11, "gesture_name": "SHAKE"}
+result = m.update(p)
+assert result["mode"] == "TREMOLO", f"SHAKE should → TREMOLO, got {result['mode']}"
+
 p = {"flex_pct": [0.05, 0.05, 0.05, 0.05], "pressure_pct": 0.0,
      "roll": 0, "pitch": 0, "motion_intensity": 0,
      "gesture_id": 0, "gesture_name": "OPEN_HAND"}
 result = m.update(p)
 assert result["mode"] == "PLAY", f"OPEN_HAND should → PLAY, got {result['mode']}"
-print("  PASS: OPEN_HAND → PLAY")
+print("  PASS: SHAKE → TREMOLO, OPEN_HAND → PLAY")
 
-# MUTE mode prevents note triggering
+# Explicit MUTE mode still prevents note triggering
 m.reset()
 m._mode = "MUTE"
 p = {"flex_pct": [0.8, 0.8, 0.8, 0.8], "pressure_pct": 0.5,

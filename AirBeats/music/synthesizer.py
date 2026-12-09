@@ -195,6 +195,9 @@ class Voice:
 
     def note_off(self):
         """Start the release phase."""
+        # Mark released so Synthesizer.note_off() skips this voice next time
+        # and releases the newer voice for the same note (fast re-bend).
+        self._released = True
         if self._env_phase != "release" and self._env_phase != "done":
             self._env_phase = "release"
             self._env_time  = 0.0
